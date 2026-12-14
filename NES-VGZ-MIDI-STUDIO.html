@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Harvey's NES-VGZ-MIDI Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:ital,opsz,wght@0,17..18,400..700;1,17..18,400..700&display=swap" rel="stylesheet">
+<style>
+    :root { --font: 'Google Sans', system-ui, sans-serif; }
+body, button, select, input { font-family: var(--font); }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 28px 16px; display: flex; justify-content: center; }
+  .app { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 26px; max-width: 800px; width: 100%; box-shadow: 0 4px 20px rgba(15,23,42,0.05); }
+  .header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+  h1 { margin: 0; font-size: 19px; font-weight: 700; }
+  .tabs { display: flex; background: #f1f5f9; padding: 4px; border-radius: 10px; border: 1px solid #e2e8f0; flex-wrap: wrap; gap: 2px; }
+  .tab { background: transparent; border: none; padding: 7px 12px; border-radius: 7px; font-size: 12.5px; font-weight: 600; color: #64748b; cursor: pointer; transition: 0.15s; }
+  .tab.active { background: #ffffff; color: #0f172a; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+  .drop { border: 2px dashed #cbd5e1; border-radius: 12px; padding: 22px; text-align: center; cursor: pointer; background: #f8fafc; transition: 0.15s; }
+  .drop:hover { border-color: #2563eb; background: #eff6ff; }
+  input { display: none; }
+  canvas { width: 100%; height: 260px; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 12px; margin-top: 16px; display: block; transition: height 0.2s ease; }
+  canvas.detailed { height: 560px; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+  button.act, select.act { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; padding: 9px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; transition: 0.15s; }
+  button.act:hover:not(:disabled), select.act:hover:not(:disabled) { background: #f1f5f9; border-color: #94a3b8; }
+  button.primary { background: #2563eb; color: #ffffff; border-color: #2563eb; }
+  button.primary:hover:not(:disabled) { background: #1d4ed8; }
+  button.rec { background: #16a34a; color: #ffffff; border-color: #16a34a; }
+  button.toggle-size { margin-left: auto; background: #f8fafc; color: #334155; }
+  button:disabled, select:disabled { opacity: 0.4; cursor: not-allowed; }
+  .status { margin-top: 12px; font-size: 12px; color: #475569; font-family: monospace; }
+  .hidden { display: none; }
+      .scrub { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+  .scrub input[type="range"] { display: block; flex: 1; accent-color: #2563eb; cursor: pointer; height: 6px; margin: 0; }
+  .time { font-size: 12px; font-weight: 600; color: #64748b; font-variant-numeric: tabular-nums; min-width: 82px; text-align: right; }
+  button.loop-on { background: #eff6ff; color: #2563eb; border-color: #2563eb; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <h1>Minimalist NES Studio</h1>
+    <div class="tabs">
+      <button id="t1" class="tab active" onclick="switchTab(1)">VGZ / VGM Player</button>
+      <button id="t2" class="tab" onclick="switchTab(2)">MIDI Oscilloscope</button>
+      <button id="t3" class="tab" onclick="switchTab(3)">MIDI &rarr; VGZ Converter</button>
+    </div>
+  </div>
+
+  <!-- TAB 1: VGZ / VGM PLAYER -->
+  <div id="view1">
+    <div class="drop" onclick="document.getElementById('fileIn1').click()">
+      <b>Click or Drop a .VGZ or .VGM File</b>
+      <div style="font-size:12px;color:#64748b;margin-top:4px;">Cycle-accurate 2A03 waveforms &bull; WAV, MIDI &amp; Offline MP4</div>
+      <input type="file" id="fileIn1" accept=".vgz,.vgm">
+    </div>
+    <canvas id="scope1" width="1280" height="460"></canvas>
+    <div class="scrub">
+      <input type="range" id="seek1" min="0" max="100" value="0" step="0.01" oninput="onScrub(1)" disabled>
+      <span id="time1" class="time">0:00 / 0:00</span>
+    </div>
+
+    <div class="controls">
+      <button id="bPlay1" class="act primary" onclick="togglePlay(1)" disabled>&#9654; Play</button>
+        <button id="bLoop1" class="act" onclick="toggleLoop(1)" title="Toggle Loop">&#128257; Loop: Off</button>
+
+      <button id="bWav1" class="act" onclick="exportWav(vgzPcm, vgzName + '.wav')" disabled>&#11015; .WAV</button>
+      <button id="bMid1" class="act" onclick="exportMid()" disabled>&#11015; .MIDI</button>
+      <select id="mp4Layout1" class="act" disabled title="Choose MP4 Video Layout">
+        <option value="current">MP4: Current View</option>
+        <option value="compact">MP4: Compact Grid</option>
+        <option value="detailed">MP4: Large Detailed</option>
+      </select>
+      <button id="bVid1" class="act rec" onclick="exportOfflineMp4(1)" disabled>&#9679; Export .MP4</button>
+      <button id="bSize1" class="act toggle-size" onclick="toggleWaveSize()">View: Compact Grid</button>
+    </div>
+    <div id="status1" class="status">Ready. Drop a .vgz or .vgm file above.</div>
+  </div>
+
+  <!-- TAB 2: MIDI OSCILLOSCOPE VIEWER (SEPARATE) -->
+  <div id="view2" class="hidden">
+    <div class="drop" onclick="document.getElementById('fileIn2').click()">
+      <b>Click or Drop a .MID / .MIDI File to View Waveforms</b>
+      <div style="font-size:12px;color:#64748b;margin-top:4px;">Live 5-channel NES oscilloscope viewer &amp; offline MP4 video exporter</div>
+      <input type="file" id="fileIn2" accept=".mid,.midi">
+    </div>
+    <canvas id="scope2" width="1280" height="460"></canvas>
+    <div class="scrub">
+      <input type="range" id="seek2" min="0" max="100" value="0" step="0.01" oninput="onScrub(2)" disabled>
+      <span id="time2" class="time">0:00 / 0:00</span>
+    </div>
+
+    <div class="controls">
+      <button id="bPlay2" class="act primary" onclick="togglePlay(2)" disabled>&#9654; Play</button>
+    <button id="bLoop2" class="act" onclick="toggleLoop(2)" title="Toggle Loop">&#128257; Loop: Off</button>
+
+      <button id="bWav2" class="act" onclick="exportWav(midScopePcm, midScopeName + '_NES.wav')" disabled>&#11015; .WAV</button>
+      <select id="mp4Layout2" class="act" disabled title="Choose MP4 Video Layout">
+        <option value="current">MP4: Current View</option>
+        <option value="compact">MP4: Compact Grid</option>
+        <option value="detailed">MP4: Large Detailed</option>
+      </select>
+      <button id="bVid2" class="act rec" onclick="exportOfflineMp4(2)" disabled>&#9679; Export .MP4</button>
+      <button id="bSize2" class="act toggle-size" onclick="toggleWaveSize()">View: Compact Grid</button>
+    </div>
+    <div id="status2" class="status">Ready. Drop a .mid file to inspect its NES waveforms.</div>
+  </div>
+
+  <!-- TAB 3: MIDI TO VGZ CONVERTER (SEPARATE) -->
+  <div id="view3" class="hidden">
+    <div class="drop" onclick="document.getElementById('fileIn3').click()">
+      <b>Click or Drop a .MID / .MIDI File to Convert</b>
+      <div style="font-size:12px;color:#64748b;margin-top:4px;">Generates an authentic compressed NES .VGZ chip file &amp; 8-bit .WAV</div>
+      <input type="file" id="fileIn3" accept=".mid,.midi">
+    </div>
+    <div class="controls">
+      <button id="bPlay3" class="act primary" onclick="togglePlay(3)" disabled>&#9654; Preview Audio</button>
+      <button id="bVgz3" class="act rec" onclick="downloadGenVgz()" disabled>&#11015; Download .VGZ</button>
+      <button id="bWav3" class="act" onclick="exportWav(convPcm, convName + '_NES.wav')" disabled>&#11015; Download .WAV</button>
+    </div>
+    <div id="status3" class="status">Ready. Drop a .mid file to convert it into a .vgz file.</div>
+  </div>
+</div>
+
+<script>
+const SR = 44100;
+const LEN_TBL = new Array(10,254,20,2,40,4,80,6,160,8,60,10,14,12,26,14,12,16,24,18,48,20,96,22,192,24,72,26,16,28,32,30);
+const DUTY = new Array(new Array(0,1,0,0,0,0,0,0), new Array(0,1,1,0,0,0,0,0), new Array(0,1,1,1,1,0,0,0), new Array(1,0,0,1,1,1,1,1));
+const TRI = new Array(15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15);
+const NOISE_P = new Array(4,8,16,32,64,96,128,160,202,254,380,508,762,1016,2034,4068);
+const DPCM_P = new Array(428,380,340,320,286,254,226,214,190,160,142,128,106,84,72,54);
+let vgzPcm = null, vgzBufs = null, midOutBytes = null, vgzName = 'nes_track';
+let midScopePcm = null, midScopeBufs = null, midScopeName = 'midi_scope';
+let genVgzBytes = null, convPcm = null, convName = 'converted_midi';
+let isDetailed = false;
+let ctx = null, srcNode = null, activeTab = 0, playStart = 0, animId = null;
+
+const c1 = document.getElementById('scope1'), ctx1 = c1.getContext('2d');
+const c2 = document.getElementById('scope2'), ctx2 = c2.getContext('2d');
+const status1 = document.getElementById('status1');
+const status2 = document.getElementById('status2');
+const status3 = document.getElementById('status3');
+
+function switchTab(n) {
+  if (activeTab) togglePlay(activeTab);
+  new Array(1, 2, 3).forEach(i => {
+    document.getElementById('t' + i).classList.toggle('active', n === i);
+    document.getElementById('view' + i).classList.toggle('hidden', n !== i);
+  });
+}
+
+function toggleWaveSize() {
+  isDetailed = !isDetailed;
+  const h = isDetailed ? 1100 : 460;
+  const label = isDetailed ? 'View: Large Detailed' : 'View: Compact Grid';
+  new Array(c1, c2).forEach(cv => {
+    cv.height = h;
+    cv.classList.toggle('detailed', isDetailed);
+  });
+  document.getElementById('bSize1').textContent = label;
+  document.getElementById('bSize2').textContent = label;
+  if (vgzBufs) renderScope(1, 0, isDetailed); else drawIdle(c1, ctx1, 'Load a .VGZ / .VGM file to view live NES waveforms');
+  if (midScopeBufs) renderScope(2, 0, isDetailed); else drawIdle(c2, ctx2, 'Load a .MID / .MIDI file to view live NES waveforms');
+}
+
+document.getElementById('fileIn1').onchange = e => e.target.files.length && handleVgz(e.target.files[0]);
+document.getElementById('fileIn2').onchange = e => e.target.files.length && handleMidiScope(e.target.files[0]);
+document.getElementById('fileIn3').onchange = e => e.target.files.length && handleMidiConvert(e.target.files[0]);
+
+document.querySelectorAll('.drop').forEach((d, idx) => {
+  d.ondragover = e => e.preventDefault();
+  d.ondrop = e => {
+    e.preventDefault();
+    if (!e.dataTransfer.files.length) return;
+    const f = e.dataTransfer.files[0];
+    if (idx === 0) handleVgz(f);
+    else if (idx === 1) handleMidiScope(f);
+    else handleMidiConvert(f);
+  };
+});
+
+drawIdle(c1, ctx1, 'Load a .VGZ / .VGM file to view live NES waveforms');
+drawIdle(c2, ctx2, 'Load a .MID / .MIDI file to view live NES waveforms');
+
+function drawIdle(cv, g, msg) {
+  g.fillStyle = '#f1f5f9'; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = '#94a3b8'; g.font = '600 22px system-ui, sans-serif'; g.textAlign = 'center';
+  g.fillText(msg, cv.width / 2, cv.height / 2);
+}
+
+async function gunzip(bytes) {
+  const ds = new DecompressionStream('gzip');
+  const w = ds.writable.getWriter(); w.write(bytes); w.close();
+  return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+}
+async function gzipBytes(bytes) {
+  const cs = new CompressionStream('gzip');
+  const w = cs.writable.getWriter(); w.write(bytes); w.close();
+  return new Uint8Array(await new Response(cs.readable).arrayBuffer());
+}
+
+async function handleVgz(file) {
+  try {
+    if (activeTab) togglePlay(activeTab);
+    vgzName = file.name.replace(/\.(vgz|vgm)$/i, '');
+    status1.textContent = 'Parsing ' + file.name + '...';
+    let bytes = new Uint8Array(await file.arrayBuffer());
+    while (bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = await gunzip(bytes);
+
+    let hdr = -1;
+    for (let i = 0; i < Math.min(bytes.length - 4, 256); i++) {
+      if (bytes[i] === 0x56 && bytes[i+1] === 0x67 && bytes[i+2] === 0x6d && bytes[i+3] === 0x20) { hdr = i; break; }
+    }
+    if (hdr === -1) throw new Error('Invalid VGM/VGZ header.');
+    if (hdr > 0) bytes = bytes.subarray(hdr);
+
+    const res = emulateVgm(bytes, true, true);
+    vgzPcm = res.pcm;
+    vgzBufs = res.bufs;
+    midOutBytes = res.mid;
+
+    new Array('bPlay1','bWav1','bMid1','bVid1','mp4Layout1').forEach(id => document.getElementById(id).disabled = false);
+    status1.textContent = 'Loaded ' + file.name + ' (' + (vgzPcm.length / SR).toFixed(2) + 's)';
+    renderScope(1, 0, isDetailed);
+    playOffset = 0; initScrub(1, vgzPcm.length / SR);
+  } catch (err) {
+    status1.textContent = 'Error: ' + err.message;
+  }
+}
+
+async function handleMidiScope(file) {
+  try {
+    if (activeTab) togglePlay(activeTab);
+    midScopeName = file.name.replace(/\.(mid|midi)$/i, '');
+    status2.textContent = 'Rendering waveforms for ' + file.name + '...';
+    const rawVgm = await midiToRawVgm(file);
+    const res = emulateVgm(rawVgm, true, false);
+    midScopePcm = res.pcm;
+    midScopeBufs = res.bufs;
+
+    new Array('bPlay2','bWav2','bVid2','mp4Layout2').forEach(id => document.getElementById(id).disabled = false);
+    status2.textContent = 'Loaded ' + file.name + ' (' + (midScopePcm.length / SR).toFixed(2) + 's)';
+    renderScope(2, 0, isDetailed);
+    playOffset = 0; initScrub(2, midScopePcm.length / SR);
+  } catch (err) {
+    status2.textContent = 'Error: ' + err.message;
+  }
+}
+
+async function handleMidiConvert(file) {
+  try {
+    if (activeTab) togglePlay(activeTab);
+    convName = file.name.replace(/\.(mid|midi)$/i, '');
+    status3.textContent = 'Converting ' + file.name + ' to NES .VGZ...';
+    const rawVgm = await midiToRawVgm(file);
+    genVgzBytes = await gzipBytes(rawVgm);
+    const res = emulateVgm(rawVgm, false, false);
+    convPcm = res.pcm;
+
+    new Array('bPlay3','bVgz3','bWav3').forEach(id => document.getElementById(id).disabled = false);
+    status3.textContent = 'Converted ' + file.name + ' -> ' + convName + '_NES.vgz (' + (convPcm.length / SR).toFixed(2) + 's)';
+  } catch (err) {
+    status3.textContent = 'Error: ' + err.message;
+  }
+}
+function emulateVgm(bytes, captureBufs, buildMidiOut) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const ver = view.getUint32(0x08, true);
+  const dOff = ver >= 0x150 ? (0x34 + view.getUint32(0x34, true)) : 0x40;
+  const rawClk = (ver >= 0x161 && dOff > 0x84) ? (view.getUint32(0x84, true) & 0x3fffffff) : 1789773;
+  const clk = (rawClk > 1e6 && rawClk < 3e6) ? rawClk : 1789773;
+  const totSamp = view.getUint32(0x18, true) || SR * 10;
+
+  const mem = new Uint8Array(65536);
+  let p = dOff;
+  while (p < bytes.length) {
+    const c = bytes[p++];
+    if (c === 0x66) break;
+    else if (c === 0x61 || c === 0xb4 || (c >= 0x40 && c <= 0x4e) || (c >= 0x51 && c <= 0x5f) || (c >= 0xa0 && c <= 0xbf)) p += 2;
+    else if (c === 0x67) {
+      p++; const bt = bytes[p++], bs = view.getUint32(p, true); p += 4;
+      if (bt === 0xc2 && bs > 2) {
+        const sa = view.getUint16(p, true);
+        for (let k = 0; k < bs - 2; k++) mem[(sa + k) & 0xffff] = bytes[p + 2 + k];
+      }
+      p += bs;
+    } else if ((c >= 0x30 && c <= 0x3f) || c === 0x4f || c === 0x50) p += 1;
+    else if (c >= 0xc0 && c <= 0xdf) p += 3;
+    else if (c >= 0xe0 && c <= 0xff) p += 4;
+  }
+
+  const regs = new Uint8Array(24);
+  const pCh = new Array(
+    { t: 0, tc: 0, dp: 0, len: 0, ev: 15, ed: 0, es: false, sd: 0, sr: false },
+    { t: 0, tc: 0, dp: 0, len: 0, ev: 15, ed: 0, es: false, sd: 0, sr: false }
+  );
+  const tri = { t: 0, tc: 0, st: 0, len: 0, lin: 0, lr: false };
+  const noi = { tc: 0, lfsr: 1, len: 0, ev: 15, ed: 0, es: false };
+  const dpm = { addr: 0xc000, rem: 0, sreg: 0, brem: 0, lvl: 64, tc: 0 };
+  let s4015 = 0, fCyc = 0, half = 0, cycAcc = 0, outIdx = 0;
+  let h90 = 0, x90 = 0, h440 = 0, x440 = 0, lp14 = 0;
+
+  const maxLen = totSamp + SR;
+  const outMix = new Float32Array(maxLen);
+  const bufs = captureBufs ? new Array(new Float32Array(maxLen), new Float32Array(maxLen), new Float32Array(maxLen), new Float32Array(maxLen), new Float32Array(maxLen)) : null;
+
+  const mCh = new Array(
+    { name: 'Pulse 1', ch: 0, pg: 80, n: -1, evs: new Array() },
+    { name: 'Pulse 2', ch: 1, pg: 81, n: -1, evs: new Array() },
+    { name: 'Triangle', ch: 2, pg: 38, n: -1, evs: new Array() },
+    { name: 'Noise', ch: 9, pg: -1, n: -1, evs: new Array() },
+    { name: 'DPCM', ch: 3, pg: 47, n: -1, evs: new Array() }
+  );
+
+  const swTarg = i => {
+    const r1 = regs[i*4+1], d = pCh[i].t >> (r1 & 7);
+    return pCh[i].t + ((r1 & 8) ? (i === 0 ? -d - 1 : -d) : d);
+  };
+  const swMute = i => pCh[i].t < 8 || swTarg(i) > 0x7ff;
+
+  function render(cnt) {
+    for (let s = 0; s < cnt; s++) {
+      cycAcc += clk / SR;
+      const wc = Math.floor(cycAcc); cycAcc -= wc;
+      for (let c = 0; c < wc; c++) {
+        if (++fCyc >= 7457) {
+          fCyc = 0; half ^= 1;
+          for (let i = 0; i < 2; i++) {
+            const r0 = regs[i*4];
+            if (pCh[i].es) { pCh[i].es = false; pCh[i].ev = 15; pCh[i].ed = r0 & 15; }
+            else if (pCh[i].ed > 0) pCh[i].ed--;
+            else { pCh[i].ed = r0 & 15; if (pCh[i].ev > 0) pCh[i].ev--; else if (r0 & 32) pCh[i].ev = 15; }
+          }
+          const nr0 = regs[12];
+          if (noi.es) { noi.es = false; noi.ev = 15; noi.ed = nr0 & 15; }
+          else if (noi.ed > 0) noi.ed--;
+          else { noi.ed = nr0 & 15; if (noi.ev > 0) noi.ev--; else if (nr0 & 32) noi.ev = 15; }
+          if (tri.lr) tri.lin = regs[8] & 127; else if (tri.lin > 0) tri.lin--;
+          if (!(regs[8] & 128)) tri.lr = false;
+          if (half === 0) {
+            for (let i = 0; i < 2; i++) {
+              if (!(regs[i*4] & 32) && pCh[i].len > 0) pCh[i].len--;
+              const r1 = regs[i*4+1];
+              if (pCh[i].sd === 0 && (r1 & 128) && (r1 & 7) && !swMute(i)) pCh[i].t = swTarg(i) & 0x7ff;
+              if (pCh[i].sd === 0 || pCh[i].sr) { pCh[i].sd = (r1 >> 4) & 7; pCh[i].sr = false; } else pCh[i].sd--;
+            }
+            if (!(regs[8] & 128) && tri.len > 0) tri.len--;
+            if (!(regs[12] & 32) && noi.len > 0) noi.len--;
+          }
+        }
+        if (tri.tc > 0) tri.tc--; else { tri.tc = tri.t; if (tri.len > 0 && tri.lin > 0 && tri.t >= 2) tri.st = (tri.st + 1) & 31; }
+        if ((c & 1) === 0) {
+          for (let i = 0; i < 2; i++) { if (pCh[i].tc > 0) pCh[i].tc--; else { pCh[i].tc = pCh[i].t; pCh[i].dp = (pCh[i].dp + 1) & 7; } }
+          if (noi.tc > 0) noi.tc--; else {
+            noi.tc = NOISE_P[regs[14] & 15] >> 1;
+            const fb = (noi.lfsr & 1) ^ ((regs[14] & 128) ? ((noi.lfsr >> 6) & 1) : ((noi.lfsr >> 1) & 1));
+            noi.lfsr = (noi.lfsr >> 1) | (fb << 14);
+          }
+        }
+        if (dpm.tc > 0) dpm.tc--; else {
+          dpm.tc = DPCM_P[regs[16] & 15];
+          if (dpm.brem === 0 && dpm.rem > 0) {
+            dpm.sreg = mem[dpm.addr]; dpm.addr = (dpm.addr === 0xffff) ? 0x8000 : dpm.addr + 1; dpm.rem--; dpm.brem = 8;
+            if (dpm.rem === 0 && (regs[16] & 64)) { dpm.addr = 0xc000 + (regs[18] << 6); dpm.rem = (regs[19] << 4) + 1; }
+          }
+          if (dpm.brem > 0) {
+            if (dpm.sreg & 1) { if (dpm.lvl <= 125) dpm.lvl += 2; } else { if (dpm.lvl >= 2) dpm.lvl -= 2; }
+            dpm.sreg >>= 1; dpm.brem--;
+          }
+        }
+      }
+
+      const p1On = (s4015 & 1) && pCh[0].len > 0 && !swMute(0);
+      const p2On = (s4015 & 2) && pCh[1].len > 0 && !swMute(1);
+      const p1Vol = p1On ? ((regs[0] & 16) ? (regs[0] & 15) : pCh[0].ev) : 0;
+      const p2Vol = p2On ? ((regs[4] & 16) ? (regs[4] & 15) : pCh[1].ev) : 0;
+      const p1Bit = DUTY[regs[0] >> 6][pCh[0].dp];
+      const p2Bit = DUTY[regs[4] >> 6][pCh[1].dp];
+      const p1 = p1Bit ? p1Vol : 0;
+      const p2 = p2Bit ? p2Vol : 0;
+
+      const tv = ((s4015 & 4) && tri.len > 0 && tri.lin > 0) ? TRI[tri.st] : 0;
+      const nv = ((s4015 & 8) && noi.len > 0 && !(noi.lfsr & 1)) ? ((regs[12] & 16) ? (regs[12] & 15) : noi.ev) : 0;
+
+      if (outIdx < maxLen) {
+        if (bufs) {
+          bufs[0][outIdx] = p1Vol > 0 ? ((p1Bit ? 1 : -1) * (p1Vol / 15)) : 0;
+          bufs[1][outIdx] = p2Vol > 0 ? ((p2Bit ? 1 : -1) * (p2Vol / 15)) : 0;
+          bufs[2][outIdx] = ((s4015 & 4) && tri.len > 0 && tri.lin > 0) ? ((tv / 7.5) - 1) : 0;
+          bufs[3][outIdx] = nv / 15;
+          bufs[4][outIdx] = (dpm.lvl - 64) / 64;
+        }
+        const pOut = (p1 + p2) > 0 ? 95.88 / (8128 / (p1 + p2) + 100) : 0;
+        const tDen = tv / 8227 + nv / 12241 + dpm.lvl / 22638;
+        const mix = (pOut + (tDen > 0 ? 159.79 / (1 / tDen + 100) : 0)) * 1.4 - 0.35;
+        h90 = 0.987339 * (h90 + mix - x90); x90 = mix;
+        h440 = 0.941016 * (h440 + h90 - x440); x440 = h90;
+        lp14 += 0.666052 * (h440 - lp14);
+        outMix[outIdx++] = Math.max(-0.98, Math.min(0.98, lp14));
+      }
+    }
+  }
+  const pushM = (c, tk, nn, vl, f) => {
+    if (!buildMidiOut) return;
+    if (nn < 0 || nn > 127) nn = -1;
+    if (nn === -1) { if (c.n !== -1) { c.evs.push({ tk, d: new Array(0x80 | c.ch, c.n, 0) }); c.n = -1; } }
+    else if (c.n !== nn || f) {
+      if (c.n !== -1) c.evs.push({ tk, d: new Array(0x80 | c.ch, c.n, 0) });
+      c.evs.push({ tk, d: new Array(0x90 | c.ch, nn, vl) }); c.n = nn;
+    }
+  };
+  const recM = (sp, rt) => {
+    if (!buildMidiOut) return;
+    const tk = Math.round(sp * 960 / SR);
+    for (let i = 0; i < 2; i++) {
+      const v = (regs[i*4] & 16) ? (regs[i*4] & 15) : pCh[i].ev;
+      const n = ((s4015 & (1<<i)) && pCh[i].len > 0 && v > 0 && !swMute(i)) ? Math.round(69 + 12 * Math.log2((clk / (16 * (pCh[i].t + 1))) / 440)) : -1;
+      pushM(mCh[i], tk, n, i === 0 ? 125 : 92, rt === i);
+    }
+    const tn = ((s4015 & 4) && tri.len > 0 && tri.lin > 0 && tri.t >= 2) ? Math.round(69 + 12 * Math.log2((clk / (32 * (tri.t + 1))) / 440)) : -1;
+    pushM(mCh[2], tk, tn, 95, rt === 2);
+    const nv = (regs[12] & 16) ? (regs[12] & 15) : noi.ev;
+    pushM(mCh[3], tk, ((s4015 & 8) && noi.len > 0 && nv > 0) ? 60 + (regs[14] & 15) : -1, 85, rt === 3);
+  };
+
+  p = dOff; let sp = 0;
+  while (p < bytes.length) {
+    const c = bytes[p++];
+    if (c === 0x66) break;
+    else if (c === 0x61) { const w = view.getUint16(p, true); p += 2; render(w); sp += w; recM(sp, -1); }
+    else if (c === 0x62) { render(735); sp += 735; recM(sp, -1); }
+    else if (c === 0x63) { render(882); sp += 882; recM(sp, -1); }
+    else if (c >= 0x70 && c <= 0x7f) { const w = (c & 15) + 1; render(w); sp += w; }
+    else if (c === 0xb4) {
+      const r = bytes[p++], v = bytes[p++];
+      if (r < 24) regs[r] = v;
+      let rt = -1;
+      if (r === 2) pCh[0].t = (pCh[0].t & 0x700) | v;
+      else if (r === 3) { pCh[0].t = (pCh[0].t & 0xff) | ((v & 7) << 8); pCh[0].dp = 0; pCh[0].es = true; if (s4015 & 1) pCh[0].len = LEN_TBL[v >> 3]; rt = 0; }
+      else if (r === 1) pCh[0].sr = true;
+      else if (r === 6) pCh[1].t = (pCh[1].t & 0x700) | v;
+      else if (r === 7) { pCh[1].t = (pCh[1].t & 0xff) | ((v & 7) << 8); pCh[1].dp = 0; pCh[1].es = true; if (s4015 & 2) pCh[1].len = LEN_TBL[v >> 3]; rt = 1; }
+      else if (r === 5) pCh[1].sr = true;
+      else if (r === 10) tri.t = (tri.t & 0x700) | v;
+      else if (r === 11) { tri.t = (tri.t & 0xff) | ((v & 7) << 8); tri.lr = true; if (s4015 & 4) tri.len = LEN_TBL[v >> 3]; rt = 2; }
+      else if (r === 15) { noi.es = true; if (s4015 & 8) noi.len = LEN_TBL[v >> 3]; rt = 3; }
+      else if (r === 17) dpm.lvl = v & 127;
+      else if (r === 21) {
+        s4015 = v;
+        if (!(v & 1)) pCh[0].len = 0; if (!(v & 2)) pCh[1].len = 0; if (!(v & 4)) tri.len = 0; if (!(v & 8)) noi.len = 0;
+        if (!(v & 16)) { dpm.rem = 0; pushM(mCh[4], Math.round(sp*960/SR), -1, 0, false); }
+        else if (dpm.rem === 0) {
+          dpm.addr = 0xc000 + (regs[18] << 6); dpm.rem = (regs[19] << 4) + 1;
+          pushM(mCh[4], Math.round(sp*960/SR), 40 + (regs[18] % 12), 105, true);
+        }
+      }
+      recM(sp, rt);
+    } else if (c === 0x67) p += 2 + view.getUint32(p + 2, true);
+    else if ((c >= 0x30 && c <= 0x3f) || c === 0x4f || c === 0x50) p += 1;
+    else if ((c >= 0x40 && c <= 0x4e) || (c >= 0x51 && c <= 0x5f) || (c >= 0xa0 && c <= 0xbf)) p += 2;
+    else if (c >= 0xc0 && c <= 0xdf) p += 3;
+    else if (c >= 0xe0 && c <= 0xff) p += 4;
+  }
+
+  let midOut = null;
+  if (buildMidiOut) {
+    const eTk = Math.round(sp * 960 / SR);
+    mCh.forEach(c => { if (c.n !== -1) c.evs.push({ tk: eTk, d: new Array(0x80 | c.ch, c.n, 0) }); });
+    midOut = buildMid(mCh);
+  }
+  return { pcm: outMix.subarray(0, outIdx), bufs, mid: midOut };
+}
+
+async function midiToRawVgm(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const v = new DataView(bytes.buffer);
+  if (String.fromCharCode(bytes[0],bytes[1],bytes[2],bytes[3]) !== 'MThd') throw new Error('Invalid MIDI file.');
+
+  const nTracks = v.getUint16(10, false);
+  const tpqn = v.getUint16(12, false);
+  let pos = 14;
+  const rawEvents = new Array();
+
+  for (let t = 0; t < nTracks; t++) {
+    if (pos + 8 > bytes.length) break;
+    const tLen = v.getUint32(pos + 4, false);
+    pos += 8;
+    const end = pos + tLen;
+    let tick = 0, runStatus = 0;
+    while (pos < end) {
+      let delta = 0, b = 0;
+      do { b = bytes[pos++]; delta = (delta << 7) | (b & 0x7f); } while (b & 0x80);
+      tick += delta;
+      let st = bytes[pos];
+      if (st & 0x80) { runStatus = st; pos++; } else st = runStatus;
+      const type = st & 0xf0, ch = st & 0x0f;
+      if (type === 0x90 || type === 0x80) {
+        const note = bytes[pos++], vel = bytes[pos++];
+        rawEvents.push({ tick, track: t, ch, on: (type === 0x90 && vel > 0), note, vel });
+      } else if (type === 0xa0 || type === 0xb0 || type === 0xe0) pos += 2;
+      else if (type === 0xc0 || type === 0xd0) pos += 1;
+      else if (st === 0xff) {
+        const meta = bytes[pos++], mLen = bytes[pos++];
+        if (meta === 0x51 && mLen === 3) {
+          const uspb = (bytes[pos] << 16) | (bytes[pos+1] << 8) | bytes[pos+2];
+          rawEvents.push({ tick, tempo: uspb });
+        }
+        pos += mLen;
+      } else if (st === 0xf0 || st === 0xf7) {
+        let sLen = 0; do { b = bytes[pos++]; sLen = (sLen << 7) | (b & 0x7f); } while (b & 0x80);
+        pos += sLen;
+      }
+    }
+  }
+
+  rawEvents.sort((a, b) => a.tick - b.tick);
+  const vgmCmds = new Array();
+  const wApu = (r, val) => vgmCmds.push(0xb4, r, val);
+  wApu(0x15, 0x0f);
+
+  let curTick = 0, usPerBeat = 500000, totSamples = 0;
+  const chMap = new Array();
+  const activeNotes = new Array(-1, -1, -1);
+
+  for (const ev of rawEvents) {
+    if (ev.tick > curTick) {
+      const dt = ev.tick - curTick;
+      const samps = Math.round(((dt / tpqn) * (usPerBeat / 1000000)) * SR);
+      let rem = samps;
+      while (rem > 0) {
+        const step = Math.min(65535, rem);
+        vgmCmds.push(0x61, step & 0xff, (step >> 8) & 0xff);
+        rem -= step;
+      }
+      totSamples += samps;
+      curTick = ev.tick;
+    }
+    if (ev.tempo) { usPerBeat = ev.tempo; continue; }
+
+    if (ev.ch === 9) {
+      if (ev.on) {
+        const period = ev.note >= 44 ? 3 : 7;
+        wApu(0x0c, 0x10 | Math.min(15, Math.max(4, Math.round(ev.vel / 9))));
+        wApu(0x0e, period);
+        wApu(0x0f, 0x18);
+      }
+    } else {
+      const key = ev.track * 16 + ev.ch;
+      let nesCh = chMap.indexOf(key);
+      if (nesCh === -1 && chMap.length < 3) {
+        nesCh = ev.note < 52 && chMap.indexOf(2) === -1 ? 2 : chMap.length;
+        chMap.push(key);
+      }
+      if (nesCh >= 0 && nesCh <= 2) {
+        if (ev.on) {
+          activeNotes[nesCh] = ev.note;
+          const freq = 440 * Math.pow(2, (ev.note - 69) / 12);
+          const div = nesCh === 2 ? 32 : 16;
+          const timer = Math.max(8, Math.min(0x7ff, Math.round((1789773 / (div * freq)) - 1)));
+          if (nesCh === 0) { wApu(0x00, 0x9c); wApu(0x02, timer & 0xff); wApu(0x03, 0xf8 | ((timer >> 8) & 7)); }
+          else if (nesCh === 1) { wApu(0x04, 0x5a); wApu(0x06, timer & 0xff); wApu(0x07, 0xf8 | ((timer >> 8) & 7)); }
+          else { wApu(0x08, 0xff); wApu(0x0a, timer & 0xff); wApu(0x0b, 0xf8 | ((timer >> 8) & 7)); }
+        } else if (activeNotes[nesCh] === ev.note) {
+          activeNotes[nesCh] = -1;
+          if (nesCh === 0) wApu(0x00, 0x10);
+          else if (nesCh === 1) wApu(0x04, 0x10);
+          else wApu(0x08, 0x00);
+        }
+      }
+    }
+  }
+  vgmCmds.push(0x66);
+
+  const hdrSize = 0x90;
+  const rawVgm = new Uint8Array(hdrSize + vgmCmds.length);
+  const hv = new DataView(rawVgm.buffer);
+  rawVgm.set(new Array(0x56,0x67,0x6d,0x20), 0);
+  hv.setUint32(0x04, rawVgm.length - 4, true);
+  hv.setUint32(0x08, 0x161, true);
+  hv.setUint32(0x18, totSamples, true);
+  hv.setUint32(0x34, hdrSize - 0x34, true);
+  hv.setUint32(0x84, 1789773, true);
+  rawVgm.set(vgmCmds, hdrSize);
+  return rawVgm;
+}
+function renderScope(tab, sampleOffset, detailedMode) {
+  const cv = tab === 1 ? c1 : c2;
+  const g = tab === 1 ? ctx1 : ctx2;
+  const pcm = tab === 1 ? vgzPcm : midScopePcm;
+  const bufs = tab === 1 ? vgzBufs : midScopeBufs;
+
+  const W = cv.width, H = cv.height;
+  g.fillStyle = '#f8fafc';
+  g.fillRect(0, 0, W, H);
+  if (!bufs || !pcm) return;
+
+  const labels = new Array('PULSE 1 (SQUARE)', 'PULSE 2 (SQUARE)', 'TRIANGLE', 'NOISE', 'DPCM');
+  const colors = new Array('#ef4444', '#f97316', '#eab308', '#10b981', '#3b82f6');
+  const cols = detailedMode ? 1 : 2;
+  const rows = detailedMode ? 5 : 3;
+  const cw = W / cols, ch = H / rows;
+
+  for (let i = 0; i < 5; i++) {
+    const col = i % cols, row = Math.floor(i / cols);
+    const x0 = col * cw, y0 = row * ch;
+    g.strokeStyle = '#e2e8f0';
+    g.lineWidth = 2;
+    g.strokeRect(x0 + 8, y0 + 8, cw - 16, ch - 16);
+
+    if (detailedMode) {
+      g.strokeStyle = '#e2e8f0';
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(x0 + 20, y0 + ch * 0.54);
+      g.lineTo(x0 + cw - 20, y0 + ch * 0.54);
+      g.stroke();
+    }
+
+    g.fillStyle = '#64748b';
+    g.font = detailedMode ? '700 18px system-ui, sans-serif' : '700 15px system-ui, sans-serif';
+    g.textAlign = 'left';
+    g.fillText(labels[i], x0 + 22, y0 + 30);
+
+    let trig = sampleOffset;
+    if (i < 3) {
+      const searchEnd = Math.min(pcm.length - 2, sampleOffset + 400);
+      for (let t = sampleOffset; t < searchEnd; t++) {
+        if (bufs[i][t] <= 0 && bufs[i][t + 1] > 0) { trig = t; break; }
+      }
+    }
+
+    g.strokeStyle = colors[i];
+    g.lineWidth = detailedMode ? 3.5 : 3;
+    g.beginPath();
+    const win = detailedMode ? (i === 3 ? 1200 : 750) : (i === 3 ? 900 : 520);
+    const scaleY = detailedMode ? 0.34 : 0.28;
+    for (let x = 0; x < cw - 40; x++) {
+      const idx = Math.min(pcm.length - 1, trig + Math.floor((x / (cw - 40)) * win));
+      const val = bufs[i][idx] || 0;
+      const py = y0 + (ch * 0.55) - (val * ch * scaleY);
+      if (x === 0) g.moveTo(x0 + 20 + x, py);
+      else g.lineTo(x0 + 20 + x, py);
+    }
+    g.stroke();
+  }
+}
+
+let playOffset = 0;
+const fmtTime = s => {
+  s = Math.max(0, Math.floor(s));
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+};
+
+function initScrub(tab, dur) {
+  const sk = document.getElementById('seek' + tab);
+  sk.max = dur.toFixed(2);
+  sk.value = 0;
+  sk.disabled = false;
+  document.getElementById('time' + tab).textContent = '0:00 / ' + fmtTime(dur);
+}
+
+function onScrub(tab) {
+  const pcm = tab === 1 ? vgzPcm : midScopePcm;
+  if (!pcm) return;
+  const sec = parseFloat(document.getElementById('seek' + tab).value);
+  const dur = pcm.length / SR;
+  document.getElementById('time' + tab).textContent = fmtTime(sec) + ' / ' + fmtTime(dur);
+  renderScope(tab, Math.floor(sec * SR), isDetailed);
+  if (activeTab === tab) startAudioAt(tab, sec);
+  else playOffset = sec;
+}
+
+const isLoop = new Array(false, false, false, false);
+
+function toggleLoop(tab) {
+  isLoop[tab] = !isLoop[tab];
+  const btn = document.getElementById('bLoop' + tab);
+  btn.textContent = isLoop[tab] ? '🔁 Loop: On' : '🔁 Loop: Off';
+  btn.classList.toggle('loop-on', isLoop[tab]);
+  if (srcNode && activeTab === tab) {
+    srcNode.loop = isLoop[tab];
+  }
+}
+
+function startAudioAt(tab, offsetSec) {
+  if (srcNode) { srcNode.onended = null; try { srcNode.stop(); } catch (e) {} }
+  const pcm = tab === 1 ? vgzPcm : (tab === 2 ? midScopePcm : convPcm);
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: SR });
+  const b = ctx.createBuffer(1, pcm.length, SR);
+  b.getChannelData(0).set(pcm);
+  srcNode = ctx.createBufferSource();
+  srcNode.buffer = b;
+  srcNode.loop = !!isLoop[tab];
+  srcNode.connect(ctx.destination);
+  playOffset = offsetSec;
+  playStart = ctx.currentTime - offsetSec;
+  srcNode.onended = () => {
+    if (activeTab === tab && !isLoop[tab]) {
+      activeTab = 0;
+      playOffset = 0;
+      cancelAnimationFrame(animId);
+      document.getElementById('bPlay' + tab).innerHTML = '&#9654; Play';
+      if (tab === 1 || tab === 2) {
+        document.getElementById('seek' + tab).value = 0;
+        document.getElementById('time' + tab).textContent = '0:00 / ' + fmtTime(pcm.length / SR);
+      }
+    }
+  };
+  srcNode.start(0, offsetSec);
+}
+
+function togglePlay(tab) {
+  const btnId = 'bPlay' + tab;
+  const pcm = tab === 1 ? vgzPcm : (tab === 2 ? midScopePcm : convPcm);
+
+  if (activeTab) {
+    const prevTab = activeTab;
+    const prevPcm = prevTab === 1 ? vgzPcm : (prevTab === 2 ? midScopePcm : convPcm);
+    if (srcNode) { srcNode.onended = null; try { srcNode.stop(); } catch (e) {} }
+    cancelAnimationFrame(animId);
+    if (prevTab === tab && prevPcm) {
+      playOffset = Math.max(0, (ctx.currentTime - playStart) % (prevPcm.length / SR));
+    }
+    activeTab = 0;
+    document.getElementById('bPlay' + prevTab).innerHTML = '&#9654; Play';
+    if (prevTab === tab) return;
+  }
+
+  if (!pcm) return;
+  if (playOffset >= pcm.length / SR) playOffset = 0;
+  startAudioAt(tab, playOffset);
+  activeTab = tab;
+  document.getElementById(btnId).innerHTML = '&#9209; Stop';
+
+  if (tab === 1 || tab === 2) {
+    const dur = pcm.length / SR;
+    const tick = () => {
+      if (activeTab !== tab) return;
+      const elapsed = ctx.currentTime - playStart;
+      const cur = isLoop[tab] ? (elapsed % dur) : Math.min(dur, elapsed);
+      document.getElementById('seek' + tab).value = cur;
+      document.getElementById('time' + tab).textContent = fmtTime(cur) + ' / ' + fmtTime(dur);
+      renderScope(tab, Math.floor(cur * SR), isDetailed);
+      animId = requestAnimationFrame(tick);
+    };
+    animId = requestAnimationFrame(tick);
+  }
+}
+
+
+function exportWav(pcmArr, filename) {
+  if (!pcmArr) return;
+  const len = pcmArr.length;
+  const buf = new ArrayBuffer(44 + len * 2), v = new DataView(buf);
+  const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  ws(0,'RIFF'); v.setUint32(4, 36 + len*2, true); ws(8,'WAVE'); ws(12,'fmt '); v.setUint32(16,16,true);
+  v.setUint16(20,1,true); v.setUint16(22,1,true); v.setUint32(24,SR,true); v.setUint32(28,SR*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true);
+  ws(36,'data'); v.setUint32(40, len*2, true);
+  for (let i = 0; i < len; i++) v.setInt16(44 + i*2, Math.max(-32768, Math.min(32767, Math.round(pcmArr[i] * 32767))), true);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  a.download = filename;
+  a.click();
+}
+
+function downloadGenVgz() {
+  if (!genVgzBytes) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([genVgzBytes], { type: 'application/octet-stream' }));
+  a.download = convName + '_NES.vgz';
+  a.click();
+}
+
+function exportMid() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([midOutBytes], { type: 'audio/midi' }));
+  a.download = vgzName + '.mid';
+  a.click();
+}
+
+function buildMid(chs) {
+  const trs = new Array();
+  let totalLen = 14;
+  for (let idx = 0; idx < chs.length; idx++) {
+    const c = chs[idx];
+    const t = new Array();
+    const nb = new TextEncoder().encode(c.name);
+    t.push(0, 255, 3, nb.length);
+    for (let k = 0; k < nb.length; k++) t.push(nb[k]);
+    if (idx === 0) t.push(0, 255, 81, 3, 7, 161, 32);
+    if (c.pg !== -1) t.push(0, 192 | c.ch, c.pg);
+    let lt = 0;
+    for (let j = 0; j < c.evs.length; j++) {
+      const e = c.evs[j];
+      let x = Math.max(0, e.tk - lt);
+      const vb = new Array(x & 127);
+      while ((x >>= 7)) vb.unshift((x & 127) | 128);
+      for (let k = 0; k < vb.length; k++) t.push(vb[k]);
+      for (let k = 0; k < e.d.length; k++) t.push(e.d[k]);
+      lt = e.tk;
+    }
+    t.push(0, 255, 47, 0);
+    const l = t.length;
+    const hdr = new Array(77, 84, 114, 107, (l >> 24) & 255, (l >> 16) & 255, (l >> 8) & 255, l & 255);
+    trs.push(hdr, t);
+    totalLen += hdr.length + t.length;
+  }
+  const all = new Uint8Array(totalLen);
+  all.set(new Array(77, 84, 104, 100, 0, 0, 0, 6, 0, 1, 0, chs.length, 1, 224), 0);
+  let pos = 14;
+  for (let i = 0; i < trs.length; i++) {
+    all.set(trs[i], pos);
+    pos += trs[i].length;
+  }
+  return all;
+}
+
+
+function exportOfflineMp4(tab) {
+  const pcm = tab === 1 ? vgzPcm : midScopePcm;
+  const cv = tab === 1 ? c1 : c2;
+  const btn = document.getElementById('bVid' + tab);
+  const sel = document.getElementById('mp4Layout' + tab);
+  const st = tab === 1 ? status1 : status2;
+  const name = tab === 1 ? vgzName : midScopeName;
+
+  if (!pcm) return;
+  if (activeTab) togglePlay(activeTab);
+
+  const choice = sel.value;
+  const exportDetailed = choice === 'current' ? isDetailed : (choice === 'detailed');
+  const origH = cv.height;
+  cv.height = exportDetailed ? 1100 : 460;
+
+  btn.disabled = true;
+  sel.disabled = true;
+  btn.textContent = 'Recording .MP4...';
+  st.textContent = 'Recording ' + (exportDetailed ? 'Large Detailed' : 'Compact Grid') + ' MP4...';
+
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: SR });
+  const dest = ctx.createMediaStreamDestination();
+  const b = ctx.createBuffer(1, pcm.length, SR);
+  b.getChannelData(0).set(pcm);
+  const src = ctx.createBufferSource();
+  src.buffer = b;
+  src.connect(dest);
+  src.connect(ctx.destination);
+
+  const mime = MediaRecorder.isTypeSupported('video/mp4;codecs=avc1') ? 'video/mp4;codecs=avc1'
+             : MediaRecorder.isTypeSupported('video/mp4') ? 'video/mp4'
+             : 'video/webm';
+  const ext = mime.includes('mp4') ? '.mp4' : '.webm';
+  const combined = new MediaStream([...cv.captureStream(60).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+  const rec = new MediaRecorder(combined, { mimeType: mime, videoBitsPerSecond: 4500000 });
+  const chunks = new Array();
+
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+  rec.onstop = () => {
+    cv.height = origH;
+    renderScope(tab, 0, isDetailed);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(chunks, { type: mime }));
+    a.download = name + '_' + (exportDetailed ? 'detailed' : 'compact') + ext;
+    a.click();
+    btn.disabled = false;
+    sel.disabled = false;
+    btn.innerHTML = '&#9679; Export .MP4';
+    st.textContent = 'Saved ' + a.download;
+  };
+
+  const t0 = ctx.currentTime;
+  rec.start();
+  src.start();
+  const loop = () => {
+    if (rec.state !== 'recording') return;
+    renderScope(tab, Math.floor((ctx.currentTime - t0) * SR), exportDetailed);
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+  src.onended = () => rec.stop();
+}
+
+</script>
+</body>
+</html>
